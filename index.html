@@ -22,7 +22,7 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 const $=id=>document.getElementById(id);let client=null;let recovering=false;let recoveringLink=location.hash.includes('type=recovery')||location.search.includes('type=recovery');
 const modules=['Personeelsplanning','Weekoverzichten','Feesten & projecten','Kijkdagfiches','Voorbereidingsfiches','Afwerkingsfiches','Medewerkersbeheer','Facturen & kosten','Financiële resultaten','Gegevens bijwerken','Kalender','Teammeetings'];
-$('modules').innerHTML=modules.map(x=>{const dest=({'Medewerkersbeheer':'medewerkers.html','Personeelsplanning':'planning.html','Feesten & projecten':'importeren.html','Weekoverzichten':'weekoverzicht.html','Kijkdagfiches':'kijkdagen.html','Voorbereidingsfiches':'voorbereiding.html','Afwerkingsfiches':'afwerking.html','Financiële resultaten':'financien.html','Gegevens bijwerken':'gegevens-bijwerken.html','Kalender':'kalender.html','Teammeetings':'teammeetings.html','Weekoverzichten':'weekoverzicht.html','Kijkdagfiches':'kijkdagen.html','Voorbereidingsfiches':'voorbereiding.html'})[x];return dest?`<a class="tile" href="${dest}" style="display:block;text-decoration:none;color:inherit"><h3>${x}</h3><span class="tag">Openen</span></a>`:`<div class="tile"><h3>${x}</h3><span class="tag">Binnenkort</span></div>`}).join('');
+function renderModules(role){const allowed=role==='admin'?modules:['Financiële resultaten','Kalender','Weekoverzichten','Personeelsplanning','Medewerkersbeheer','Teammeetings']; $('modules').innerHTML=allowed.map(x=>{const dest=({'Medewerkersbeheer':'medewerkers.html','Personeelsplanning':'planning.html','Feesten & projecten':'importeren.html','Weekoverzichten':'weekoverzicht.html','Kijkdagfiches':'kijkdagen.html','Voorbereidingsfiches':'voorbereiding.html','Afwerkingsfiches':'afwerking.html','Financiële resultaten':'financien.html','Gegevens bijwerken':'gegevens-bijwerken.html','Kalender':'kalender.html','Teammeetings':'teammeetings.html','Weekoverzichten':'weekoverzicht.html','Kijkdagfiches':'kijkdagen.html','Voorbereidingsfiches':'voorbereiding.html'})[x];return dest?`<a class="tile" href="${dest}" style="display:block;text-decoration:none;color:inherit"><h3>${x}</h3><span class="tag">${role==='zaakvoerder'&&x!=='Teammeetings'?'Inzage':'Openen'}</span></a>`:`<div class="tile"><h3>${x}</h3><span class="tag">Binnenkort</span></div>`}).join('');}
 function show(...names){['config','auth','recovery','dashboard'].forEach(n=>$(n).classList.toggle('hidden',!names.includes(n)))}
 function status(msg,type=''){const el=$('status');el.textContent=msg;el.className='notice '+type;el.classList.remove('hidden')}
 function clearStatus(){$('status').classList.add('hidden')}
@@ -37,7 +37,7 @@ function connect(url,key){
       show('recovery');
       status('Herstellink bevestigd. Kies nu je nieuwe wachtwoord.','success');
     }else if(event==='SIGNED_OUT'){
-      recovering=false;recoveringLink=false;
+      recovering=false;recoveringLink=false;renderVersion++;$('modules').innerHTML='';
       $('who').textContent='';$('logout').classList.add('hidden');show('auth');
     }else if(event==='SIGNED_IN'&&!recovering&&!recoveringLink){
       setTimeout(()=>renderSession(session),0);
@@ -45,7 +45,26 @@ function connect(url,key){
   });
   return client;
 }
-async function renderSession(session){if(!session?.user){show('auth');return}show('dashboard');$('who').textContent=session.user.email||'';$('logout').classList.remove('hidden');await loadCounts()}
+let renderVersion=0;
+async function renderSession(session){
+ const version=++renderVersion;
+ $('modules').innerHTML='';show('auth');
+ if(!session?.user)return;
+ $('who').textContent=session.user.email||'';$('logout').classList.remove('hidden');
+ try{
+ const {data:role,error}=await client.rpc('current_app_role');
+ if(version!==renderVersion)return;
+ if(error)throw error;
+ if(!['admin','zaakvoerder'].includes(role)){status('Dit account heeft geen toegang tot het centrale beheersysteem. Gebruik het personeelsportaal.','error');return;}
+ renderModules(role);
+ const owner=role==='zaakvoerder';
+ $('dashboard').querySelector('h1').textContent=owner?'Welkom bij Maurushoeve · Zaakvoerder':'Welkom bij Maurushoeve Beheer';
+ $('dashboard').querySelector('p').textContent=owner?'Overzicht van financiën, evenementen en personeel. Teammeetings kan je ook bewerken.':'De online basis van ons centrale beheersysteem. Kies hieronder het onderdeel dat je wilt openen.';
+ $('change').classList.toggle('hidden',owner);
+ $('who').textContent=(session.user.email||'')+(owner?' · Zaakvoerder':'');
+ show('dashboard');await loadCounts();
+ }catch(e){if(version===renderVersion)status('Toegang controleren mislukt: '+e.message,'error');}
+}
 async function loadCounts(){if(!client)return;clearStatus();const names=[['mh_events','countEvents'],['mh_employees','countEmployees'],['mh_shifts','countShifts']];try{for(const [table,id] of names){const {count,error}=await client.from(table).select('id',{count:'exact',head:true});if(error)throw error;$(id).textContent=count??'0'}// Drie subtiele jaren. In 2027 blijft 2026 zichtbaar; vanaf 2028 schuift dit mee.
 // De catalogus bevat ook afgewerkte projecten, zonder extra planningsshiften.
 const dayParts=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Brussels',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
